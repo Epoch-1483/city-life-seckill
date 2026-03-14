@@ -52,18 +52,14 @@ public class RefreshTokenInterceptor implements HandlerInterceptor {
         //1.获取token
         String token = request.getHeader("Authorization");
         if (StrUtil.isBlank(token)){
-            //不存在，拦截。返回401状态码
-            response.setStatus(401);
-            return false;
+            return true;
         }
         //2.基于TOKEN获取Redis用户
         String key = LOGIN_USER_KEY + token;
         Map<Object, Object> userMap = stringRedisTemplate.opsForHash().entries(key);
         //3.判断用户是否存在
         if (userMap.isEmpty()){
-            //4.不存在，拦截。返回401状态码
-            response.setStatus(401);
-            return false;
+            return true;
         }
         //5.将查询到的Hash数据转为UserDTO对象
         UserDTO userDTO = BeanUtil.fillBeanWithMap(userMap, new UserDTO(), false);
@@ -74,6 +70,7 @@ public class RefreshTokenInterceptor implements HandlerInterceptor {
         //7.刷新token有效期
         stringRedisTemplate.expire(key, RedisConstants.LOGIN_USER_TTL, TimeUnit.MINUTES);
 
+        //8.放行
         return true;
     }
 

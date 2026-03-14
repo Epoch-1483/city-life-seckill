@@ -38,4 +38,5 @@ public class MvcConfig implements WebMvcConfigurer {
         //token属性拦截器，先执行
         registry.addInterceptor(new RefreshTokenInterceptor(stringRedisTemplate)).addPathPatterns("/**").order(0);
     }
+
 }
