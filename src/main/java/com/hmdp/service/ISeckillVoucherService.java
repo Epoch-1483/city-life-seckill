@@ -8,9 +8,10 @@ import com.baomidou.mybatisplus.extension.service.IService;
  * 秒杀优惠券表，与优惠券是一对一关系 服务类
  * </p>
  *
- * @author 虎哥
- * @since 2022-01-04
+ * @author DriftBoat
+ * @since 2026-03-15
  */
 public interface ISeckillVoucherService extends IService<SeckillVoucher> {
+
 
 }

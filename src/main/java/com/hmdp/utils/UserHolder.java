@@ -5,7 +5,6 @@ import com.hmdp.dto.UserDTO;
 public class UserHolder {
     private static final ThreadLocal<UserDTO> tl = new ThreadLocal<>();
 
-    //TODO 需要修改会UserDTO
     public static void saveUser(UserDTO user){
         tl.set(user);
     }
