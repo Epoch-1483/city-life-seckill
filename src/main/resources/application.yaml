@@ -1,6 +1,11 @@
 server:
   port: 8081
+
 spring:
+  devtools:
+    restart:
+      # 设置不参与热部署的文件或文件夹
+      exclude: static/**,public/**,config/application.yml
   application:
     name: hmdp
   datasource:
@@ -8,20 +13,25 @@ spring:
     url: jdbc:mysql://127.0.0.1:3306/hmdp?useSSL=false&serverTimezone=UTC
     username: root
     password: 123456
+
   redis:
-    host: 192.168.179.132
+    host: 192.168.179.136
     port: 6379
     password: 123456
     lettuce:
       pool:
-        max-active: 10
-        max-idle: 10
-        min-idle: 1
+        max-active: 10  # 最大活跃连接数
+        max-idle: 10    # 最大空闲连接数
+        min-idle: 1     # 最小空闲连接数
         time-between-eviction-runs: 10s
+      shutdown-timeout: 100ms
+    timeout: 5000ms
   jackson:
     default-property-inclusion: non_null # JSON处理序列化时忽略非空字段
+
 mybatis-plus:
   type-aliases-package: com.hmdp.entity # 别名扫描包
+
 logging:
   level:
     com.hmdp: debug  #日志级别

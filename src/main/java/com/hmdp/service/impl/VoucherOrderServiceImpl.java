@@ -9,6 +9,7 @@ import com.hmdp.service.IVoucherOrderService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hmdp.utils.RedisIdWorker;
 import com.hmdp.utils.UserHolder;
+import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.aop.framework.AopContext;
@@ -20,13 +21,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.PostConstruct;
+import javax.annotation.PreDestroy;
 import javax.annotation.Resource;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -38,6 +38,7 @@ import java.util.concurrent.Executors;
  * @author DriftBoat
  * @since 2026-03-15
  */
+@Slf4j
 @Service
 public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, VoucherOrder> implements IVoucherOrderService {
 
@@ -69,12 +70,54 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
 
     //线程池
     private static final ExecutorService SECKILL_ORDER_EXECUTOR = Executors.newSingleThreadExecutor();
+
+    //private ExecutorService SECKILL_ORDER_EXECUTOR;
+    private volatile boolean running = true;
     
     @PostConstruct //会启动一个独立的后台线程
     private void init(){
-        SECKILL_ORDER_EXECUTOR.submit(new VoucherOrderHandler());
+        //SECKILL_ORDER_EXECUTOR.submit(new VoucherOrderHandler());
+        // 延迟启动，确保 Redis 连接池初始化完成
+        SECKILL_ORDER_EXECUTOR.submit(() -> {
+            try {
+                // 等待 Redis 连接池初始化
+                Thread.sleep(2000);
+                log.info("启动订单处理线程...");
+                new VoucherOrderHandler().run();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.error("初始化等待被中断", e);
+            }catch (Exception e){
+                log.error("订单处理线程启动失败", e);
+            }
+
+        });
     }
     //这个线程会持续运行，监听 Redis Stream 中的订单消息
+    /**
+     * 应用关闭时的清理工作
+     */
+    @PreDestroy
+    public void destroy() {
+        log.info("开始关闭订单处理线程...");
+        running = false;
+
+        // 关闭线程池
+        SECKILL_ORDER_EXECUTOR.shutdown();
+
+        try {
+            // 等待线程结束，最多等待 10 秒
+            if (!SECKILL_ORDER_EXECUTOR.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                log.warn("订单处理线程未能在指定时间内结束，强制关闭");
+                SECKILL_ORDER_EXECUTOR.shutdownNow();
+            }
+            log.info("订单处理线程已关闭");
+        } catch (InterruptedException e) {
+            log.error("关闭线程池时被中断", e);
+            SECKILL_ORDER_EXECUTOR.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
 
     /**
      * 这是一个基于 Redis Stream 的订单异步处理器，用于处理秒杀优惠券订单
@@ -84,7 +127,8 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         String queueName = "stream.orders";
         @Override
         public void run() {
-            while (true){   // 无限循环，持续监听
+            // 无限循环，持续监听
+            while (true){
                 try {
                     //1.获取队列中的订单信息,读取 Redis Stream 消息
                     List<MapRecord<String, Object, Object>> list = stringRedisTemplate.opsForStream().read(
@@ -102,6 +146,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                     MapRecord<String, Object, Object> record = list.get(0);
                     Map<Object, Object> values = record.getValue();
                     VoucherOrder voucherOrder = BeanUtil.fillBeanWithMap(values, new VoucherOrder(), true);
+
                     //3.如果获取成功，创建订单
                     handleVoucherOrder(voucherOrder);
 
@@ -109,15 +154,27 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                     stringRedisTemplate.opsForStream().acknowledge(queueName, record);
 
                 }catch (Exception e){
-                    handlePendingList();
-                    log.error("处理订单异常", e);
+                    log.error("处理订单异常，尝试处理pending-list", e);
+                    try {
+                        handlePendingList();
+                    } catch (Exception ex) {
+                        log.error("处理pending-list也失败，等待5秒后重试", ex);
+                        try {
+                            Thread.sleep(5000);
+                        } catch (InterruptedException exc) {
+                            Thread.currentThread().interrupt();
+                            log.error("等待被中断", exc);
+                            break;
+                        }
+                    }
                 }
             }
+            log.info("订单处理线程正常退出");
         }
 
         private void handlePendingList() {
 
-            while (true){
+            while (running){
                 try {
                     //1.获取队列中的订单信息,读取 Redis Stream 消息
                     List<MapRecord<String, Object, Object>> list = stringRedisTemplate.opsForStream().read(
@@ -143,10 +200,17 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
 
                 }catch (Exception e){
                     log.error("处理pending-list订单异常", e);
+                    // 不再抛出异常，而是根据 running 标志决定是否继续
+                    if (!running) {
+                        log.info("应用正在关闭，退出 pending-list 处理");
+                        break;
+                    }
                     try {
-                        Thread.sleep(2000);
-                    } catch (InterruptedException ex) {
-                        throw new RuntimeException(ex);
+                        Thread.sleep(1000); // 短暂等待后重试
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        log.info("pending-list 处理被中断");
+                        break;
                     }
                 }
             }
@@ -155,7 +219,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     }
 
 
-    /*//阻塞队列
+    /* //阻塞队列
     private BlockingQueue<VoucherOrder> orderTasks = new ArrayBlockingQueue<>(1024 * 1024);
     //线程任务
     private class VoucherOrderHandler implements Runnable{
@@ -184,15 +248,15 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         //4.判断锁是否成功
         if (!isLock){
             //获取锁失败，返回错误或重试
-            log.error("不允许重复下单");
+            log.error("不允许重复下单，userId: {}", userId);
             return;
         }
         try {
-            //获取锁成功，创建订单
-            //IVoucherOrderService proxy = (IVoucherOrderService) AopContext.currentProxy();
             proxy.createVoucherOrder(voucherOrder);
+        } catch (Exception e) {
+            log.error("创建订单失败，orderId: {}", voucherOrder.getId(), e);
+            throw e;
         } finally {
-            //释放锁
             lock.unlock();
         }
     }

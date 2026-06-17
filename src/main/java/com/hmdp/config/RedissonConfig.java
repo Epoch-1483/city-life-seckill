@@ -17,7 +17,7 @@ public class RedissonConfig {
         //1. 创建一个配置对象
         Config config = new Config();
         // 2. 告诉 Redisson：我要连的是单机 Redis，地址和密码是多少
-        config.useSingleServer().setAddress("redis://192.168.179.132:6379").setPassword("123456");
+        config.useSingleServer().setAddress("redis://192.168.179.136:6379").setPassword("123456");
         // 3. 根据配置，创建 Redisson 客户端对象
         return Redisson.create(config);
     }
@@ -27,7 +27,7 @@ public class RedissonConfig {
         //1. 创建一个配置对象
         Config config = new Config();
         // 2. 告诉 Redisson：我要连的是单机 Redis，地址和密码是多少
-        config.useSingleServer().setAddress("redis://192.168.179.132:6380").setPassword("123456");
+        config.useSingleServer().setAddress("redis://192.168.179.136:6380").setPassword("123456");
         // 3. 根据配置，创建 Redisson 客户端对象
         return Redisson.create(config);
     }
@@ -37,7 +37,7 @@ public class RedissonConfig {
         //1. 创建一个配置对象
         Config config = new Config();
         // 2. 告诉 Redisson：我要连的是单机 Redis，地址和密码是多少
-        config.useSingleServer().setAddress("redis://192.168.179.132:6381").setPassword("123456");
+        config.useSingleServer().setAddress("redis://192.168.179.136:6381").setPassword("123456");
         // 3. 根据配置，创建 Redisson 客户端对象
         return Redisson.create(config);
     }

@@ -31,7 +31,9 @@ public class CacheClient {
     public void set(String key, Object value, Long time, TimeUnit unit){
         stringRedisTemplate.opsForValue().set(key, JSONUtil.toJsonStr(value),time,unit);
     }
-
+    /**
+     * 逻辑过期解决缓存击穿问题
+     */
     public void setWithLogicalExpire(String key, Object value,Long time,TimeUnit unit){
         //设置逻辑过期
         RedisData redisData = new RedisData();
@@ -41,6 +43,9 @@ public class CacheClient {
         stringRedisTemplate.opsForValue().set(key,JSONUtil.toJsonStr(redisData));
     }
 
+    /**
+     * 缓存穿透解决缓存穿透问题
+     */
     public <R,ID> R queryWithPassThrough(String keyPrefix, ID id, Class<R> type, Function<ID,R> dbFallback,Long time,TimeUnit unit){
         String key = keyPrefix + id;
         //1.从Redis中查询数据

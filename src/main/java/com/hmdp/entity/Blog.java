@@ -15,9 +15,8 @@ import java.time.LocalDateTime;
  * <p>
  * 
  * </p>
- *
- * @author 虎哥
- * @since 2021-12-22
+ * @author DriftBoat
+ * @since 2026-03-22
  */
 @Data
 @EqualsAndHashCode(callSuper = false)
@@ -43,7 +42,7 @@ public class Blog implements Serializable {
     /**
      * 用户图标
      */
-    @TableField(exist = false)
+    @TableField(exist = false)//这个注解说明这个字段不在这个表
     private String icon;
     /**
      * 用户姓名

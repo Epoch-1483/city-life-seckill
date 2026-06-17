@@ -15,8 +15,8 @@ import java.time.LocalDateTime;
  * 
  * </p>
  *
- * @author 虎哥
- * @since 2021-12-22
+ * @author DriftBoat
+ * @since 2026-03-29
  */
 @Data
 @EqualsAndHashCode(callSuper = false)
