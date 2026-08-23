@@ -5,7 +5,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.Collections;
 import java.util.concurrent.TimeUnit;
 
@@ -55,8 +55,7 @@ public class SimpleRedisLock implements ILock{
         );
 
 
-/*
-        //获取线程标示
+        /*//获取线程标示
         String threadId = ID_PREFIX + Thread.currentThread().getId();
         //获取锁中表示
         String id = stringRedisTemplate.opsForValue().get(KEY_PREFIX + name);

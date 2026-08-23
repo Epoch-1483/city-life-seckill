@@ -1,17 +1,17 @@
 package com.hmdp;
 
-import cn.hutool.json.JSON;
 import com.hmdp.entity.Shop;
 import com.hmdp.service.impl.ShopServiceImpl;
 import com.hmdp.utils.CacheClient;
 import com.hmdp.utils.RedisIdWorker;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.geo.Point;
 import org.springframework.data.redis.connection.RedisGeoCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,10 +39,7 @@ class HmDianPingApplicationTests {
     @Resource
     private StringRedisTemplate stringRedisTemplate;
 
-
-
     private ExecutorService es = Executors.newFixedThreadPool(500);
-
 
     @Test
     void testSaveShop() throws InterruptedException {
@@ -81,6 +78,7 @@ class HmDianPingApplicationTests {
      * 把数据库中所有店铺的位置信息批量导入到 Redis 中，以便后续实现"查找附近的店铺"这类基于地理位置的功能
      */
     @Test
+    @Disabled("手工脚本：一次性导入存量店铺GEO数据，需本地MySQL+Redis，按需手动执行")
     void loadShopData() {
         //1.查询店铺信息
         List<Shop> list = shopService.list();
@@ -108,6 +106,7 @@ class HmDianPingApplicationTests {
 
     }
     @Test
+    @Disabled("HyperLogLog学习实验：写真实key hll1，按需手动执行")
     void testHyperLogLog() {
         // 准备数组，装用户数据
         String[] users = new String[1000];

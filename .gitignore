@@ -31,3 +31,12 @@ build/
 
 ### VS Code ###
 .vscode/
+
+app.pid
+logs/
+uploads/
+
+### AI 工具工作目录 / 构建日志 ###
+.trae/
+.workbuddy/
+*.log

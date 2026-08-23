@@ -1,32 +1,38 @@
 package com.hmdp;
 
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.redisson.Redisson;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.redisson.config.Config;
 
-import javax.annotation.Resource;
-import java.util.concurrent.TimeUnit;
-
+import java.util.concurrent.TimeUnit;/**
+ * Redisson 联锁（MultiLock）演示。
+ * 原版本是 @SpringBootTest 并注入 redissonClient2/redissonClient3，
+ * 但容器中只有一个 RedissonClient Bean，该测试从未跑通过（NoSuchBeanDefinition）。
+ * 现改为测试内自建三个客户端连同一 Redis，只演示联锁 API 语义。
+ * 需要本地 Redis（REDIS_HOST/REDIS_PORT 可覆盖），按需手动启用。
+ */
 @Slf4j
-@SpringBootTest
+@Disabled("联锁演示：需要本地 Redis，按需手动启用")
 class RedissonTest1 {
 
-    @Resource
     private RedissonClient redissonClient;
-
-    @Resource
     private RedissonClient redissonClient2;
-
-    @Resource
     private RedissonClient redissonClient3;
 
     private RLock lock;
 
     @BeforeEach
     void setUp() {
+        // 每个客户端独立Config实例（Redisson会持有传入的Config，不建议多实例共用）
+        redissonClient = createClient();
+        redissonClient2 = createClient();
+        redissonClient3 = createClient();
 
         RLock lock1 = redissonClient.getLock("order");
         RLock lock2 = redissonClient2.getLock("order");
@@ -34,6 +40,21 @@ class RedissonTest1 {
 
         //创建联锁 multiLock
         lock = redissonClient.getMultiLock(lock1, lock2, lock3);
+    }
+
+    private static RedissonClient createClient() {
+        String address = "redis://" + System.getenv().getOrDefault("REDIS_HOST", "127.0.0.1")
+                + ":" + System.getenv().getOrDefault("REDIS_PORT", "6379");
+        Config config = new Config();
+        config.useSingleServer().setAddress(address);
+        return Redisson.create(config);
+    }
+
+    @AfterEach
+    void tearDown() {
+        redissonClient.shutdown();
+        redissonClient2.shutdown();
+        redissonClient3.shutdown();
     }
 
     @Test
@@ -53,6 +74,7 @@ class RedissonTest1 {
             lock.unlock();
         }
     }
+
     void method2() {
         // 尝试获取锁
         boolean isLock = lock.tryLock();

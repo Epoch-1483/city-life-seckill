@@ -11,9 +11,14 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
+import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.time.ZoneId;
 
+import static com.hmdp.utils.RedisConstants.SECKILL_INFO_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_STOCK_KEY;
 
 /**
@@ -58,6 +63,26 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher> impl
         stringRedisTemplate.opsForValue().set(
                 SECKILL_STOCK_KEY + voucher.getId(),
                 voucher.getStock().toString());
+        //活动时间一并写入，秒杀入口的全部资格校验都在Redis内完成
+        cacheSeckillInfo(seckillVoucher);
+    }
+
+    @Override
+    public void cacheSeckillInfo(SeckillVoucher seckillVoucher) {
+        //beginTime/endTime存epoch毫秒，seckill.lua用Redis TIME（绝对时间）比较；
+        //LocalDateTime本身无时区语义，按系统默认时区解释，部署机时区需与业务时区一致
+        Map<String, String> info = new HashMap<>();
+        info.put("beginTime", toEpochMilli(seckillVoucher.getBeginTime()));
+        info.put("endTime", toEpochMilli(seckillVoucher.getEndTime()));
+        stringRedisTemplate.<String, String>opsForHash()
+                .putAll(SECKILL_INFO_KEY + seckillVoucher.getVoucherId(), info);
+    }
+
+    private static String toEpochMilli(LocalDateTime time) {
+        if (time == null) {
+            return "";
+        }
+        return String.valueOf(time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
     }
 
 

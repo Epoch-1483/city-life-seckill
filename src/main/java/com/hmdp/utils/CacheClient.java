@@ -4,15 +4,19 @@ import cn.hutool.core.util.BooleanUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
-import com.hmdp.entity.Shop;
-import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
+import jakarta.annotation.PreDestroy;
+
 import java.time.LocalDateTime;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Collections;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
@@ -21,6 +25,14 @@ import static com.hmdp.utils.RedisConstants.*;
 @Slf4j
 @Component
 public class CacheClient {
+
+    private static final DefaultRedisScript<Long> UNLOCK_SCRIPT;
+
+    static {
+        UNLOCK_SCRIPT = new DefaultRedisScript<>();
+        UNLOCK_SCRIPT.setLocation(new ClassPathResource("unlock_cache.lua"));
+        UNLOCK_SCRIPT.setResultType(Long.class);
+    }
 
     private final StringRedisTemplate stringRedisTemplate;
 
@@ -77,15 +89,28 @@ public class CacheClient {
         return r;
     }
 
-    private static final ExecutorService CACHE_REBUILD_EXECUTOR = Executors.newFixedThreadPool(10);
+    private final ThreadPoolExecutor cacheRebuildExecutor = new ThreadPoolExecutor(
+            4, 10, 60L, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(100),
+            new ThreadPoolExecutor.CallerRunsPolicy());
+
+    @PreDestroy
+    public void destroy() {
+        cacheRebuildExecutor.shutdownNow();
+    }
     public <R,ID> R queryWithLogicalExpire(String keyPrefix,ID id,Class<R> type,Function<ID,R> dbFallback,Long time,TimeUnit unit){
         String key = keyPrefix + id;
         //1.从Redis中查询数据
         String shopJSON = stringRedisTemplate.opsForValue().get(key);
         //2.判断是否存在
         if (StrUtil.isBlank(shopJSON)){
-            //3.存在直接返回
-            return null;
+            R loaded = dbFallback.apply(id);
+            if (loaded == null) {
+                stringRedisTemplate.opsForValue().set(key, "", CACHE_NULL_TTL, TimeUnit.MINUTES);
+                return null;
+            }
+            this.setWithLogicalExpire(key, loaded, time, unit);
+            return loaded;
         }
 
         //4.命中，需要先把JSON反序列化为对象
@@ -102,11 +127,20 @@ public class CacheClient {
         //6.缓存重建
         //6.1获取互斥锁
         String lockKey = LOCK_SHOP_KEY + id;
-        boolean isLock = tryLock(lockKey);
+        String lockToken = tryLock(lockKey);
         //6.2判断是否获取锁成功
-        if (isLock){
+        if (lockToken != null){
+            // 6.2.1 DoubleCheck：拿到锁后重读缓存，若其他线程已完成重建则直接返回，避免重复重建
+            String rechecked = stringRedisTemplate.opsForValue().get(key);
+            if (StrUtil.isNotBlank(rechecked)) {
+                RedisData recheckedData = JSONUtil.toBean(rechecked, RedisData.class);
+                if (recheckedData.getExpireTime() != null && recheckedData.getExpireTime().isAfter(LocalDateTime.now())) {
+                    unlock(lockKey, lockToken);
+                    return r;
+                }
+            }
             // 6.3成功，开启独立线程，实现缓存重建
-            CACHE_REBUILD_EXECUTOR.submit(() ->{
+            cacheRebuildExecutor.submit(() ->{
 
                 try {
                     //重建缓存
@@ -115,18 +149,13 @@ public class CacheClient {
                     //写入Redis
                     this.setWithLogicalExpire(key,r1,time,unit);
                 } catch (Exception e) {
-                    throw new RuntimeException(e);
+                    log.error("缓存重建失败，key: {}", key, e);
                 } finally {
                     //释放锁
-                    unlock(lockKey);
+                    unlock(lockKey, lockToken);
                 }
 
             });
-
-            /*
-                注意：获取锁成功应该再次检测Redis缓存是否过期，做DoubleCheck。
-                如果存在则无需重建缓存。
-             */
         }
         //6.4返回过期的商铺信息
         return r;
@@ -137,17 +166,18 @@ public class CacheClient {
      * @param key
      * @return
      */
-    private boolean tryLock(String key){
-        Boolean flag = stringRedisTemplate.opsForValue().setIfAbsent(key, "1", 10, TimeUnit.SECONDS);
-        return BooleanUtil.isTrue(flag);
+    private String tryLock(String key){
+        String token = UUID.randomUUID().toString();
+        Boolean flag = stringRedisTemplate.opsForValue().setIfAbsent(key, token, LOCK_SHOP_TTL, TimeUnit.SECONDS);
+        return BooleanUtil.isTrue(flag) ? token : null;
     }
 
     /**
      * 释放锁
      * @param key
      */
-    private void unlock(String key){
-        stringRedisTemplate.delete(key);
+    private void unlock(String key, String token){
+        stringRedisTemplate.execute(UNLOCK_SCRIPT, Collections.singletonList(key), token);
     }
 
 

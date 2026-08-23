@@ -14,4 +14,5 @@
     <tree path="/src/main/java/com/hmdp/utils/RedisIdWorker.java" title="# 分布式ID生成器"/>
     <tree path="/src/main/resources/seckill.lua" title="# 秒杀Lua脚本"/>
     <tree path="/src/main/resources/unlock.lua" title="# 解锁Lua脚本"/>
+    <tree path="/src/main/resources/access_limit.lua" title="# 滑动窗口脚本"/>
 </trees>

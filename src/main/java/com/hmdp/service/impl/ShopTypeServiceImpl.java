@@ -11,7 +11,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -43,17 +43,20 @@ public class ShopTypeServiceImpl extends ServiceImpl<ShopTypeMapper, ShopType> i
             List<ShopType> shopTypeList = JSONUtil.toList(shopTypes, ShopType.class);
             return Result.ok(shopTypeList);
         }
-        //5.不存在查询数据库中是否有信息
-        List<ShopType> shoplist = query().list();
-        //6.再次判断是否存在
-        if (CollectionUtil.isEmpty(shoplist)){
-            //不存在直接返回错误
+        //3.命中空值缓存，说明数据库中也没有类型数据
+        if (shopTypes != null){
             return Result.fail("没有数据");
         }
-        //存在添加到Redis缓存中去
-        stringRedisTemplate.opsForValue().set(key,JSONUtil.toJsonPrettyStr(shoplist));
-        //expire() 是为了给缓存设置有效期，避免缓存“永远不变”
-        stringRedisTemplate.expire(key,CACHE_SHOP_TYPE_TTL, TimeUnit.MINUTES);
+        //4.不存在查询数据库中是否有信息
+        List<ShopType> shoplist = query().list();
+        //5.再次判断是否存在
+        if (CollectionUtil.isEmpty(shoplist)){
+            //不存在，写入短TTL空值缓存，防止每次请求都穿透到数据库
+            stringRedisTemplate.opsForValue().set(key, "", CACHE_NULL_TTL, TimeUnit.MINUTES);
+            return Result.fail("没有数据");
+        }
+        //6.存在，写入Redis缓存；set与TTL一步完成，避免两步之间进程崩溃留下永不过期的key
+        stringRedisTemplate.opsForValue().set(key, JSONUtil.toJsonStr(shoplist), CACHE_SHOP_TYPE_TTL, TimeUnit.MINUTES);
 
         return Result.ok(shoplist);
     }

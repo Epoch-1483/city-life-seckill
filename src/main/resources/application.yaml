@@ -9,23 +9,24 @@ spring:
   application:
     name: hmdp
   datasource:
-    driver-class-name: com.mysql.jdbc.Driver
-    url: jdbc:mysql://127.0.0.1:3306/hmdp?useSSL=false&serverTimezone=UTC
-    username: root
-    password: 123456
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${MYSQL_URL:jdbc:mysql://127.0.0.1:3306/hmdp?useSSL=false&serverTimezone=UTC}
+    username: ${MYSQL_USERNAME:hmdp}
+    password: ${MYSQL_PASSWORD:}
 
-  redis:
-    host: 192.168.179.136
-    port: 6379
-    password: 123456
-    lettuce:
-      pool:
-        max-active: 10  # 最大活跃连接数
-        max-idle: 10    # 最大空闲连接数
-        min-idle: 1     # 最小空闲连接数
-        time-between-eviction-runs: 10s
-      shutdown-timeout: 100ms
-    timeout: 5000ms
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      lettuce:
+        pool:
+          max-active: 10  # 最大活跃连接数
+          max-idle: 10    # 最大空闲连接数
+          min-idle: 1     # 最小空闲连接数
+          time-between-eviction-runs: 10s
+        shutdown-timeout: 100ms
+      timeout: 5000ms
   jackson:
     default-property-inclusion: non_null # JSON处理序列化时忽略非空字段
 
@@ -34,4 +35,25 @@ mybatis-plus:
 
 logging:
   level:
-    com.hmdp: debug  #日志级别
+    com.hmdp: ${APP_LOG_LEVEL:info}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+app:
+  security:
+    admin-user-ids: ${ADMIN_USER_IDS:}
+    # 仅当流量全部经过可信反向代理（由代理写入X-Forwarded-For）时才开启，
+    # 否则客户端可伪造该头绕过IP限流
+    trust-forwarded-for: ${TRUST_FORWARDED_FOR:false}
+  upload:
+    image-dir: ${IMAGE_UPLOAD_DIR:${user.dir}/uploads}
+    max-size: ${IMAGE_MAX_SIZE:5242880}

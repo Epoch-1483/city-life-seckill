@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # 只跑不依赖外部 MySQL/Redis 的嵌入式测试；
+      # @SpringBootTest 用例依赖本地环境，待 Testcontainers 化后再纳入
+      - name: Build and run embedded tests
+        run: mvn -B test -Dtest='SeckillLuaTest,AccessLimitInterceptorTest'

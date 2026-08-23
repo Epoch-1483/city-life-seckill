@@ -7,13 +7,14 @@ import com.hmdp.dto.Result;
 import com.hmdp.dto.UserDTO;
 import com.hmdp.entity.Blog;
 import com.hmdp.entity.User;
+import com.hmdp.annotation.AccessLimit;
 import com.hmdp.service.IBlogService;
 import com.hmdp.service.IUserService;
 import com.hmdp.utils.SystemConstants;
 import com.hmdp.utils.UserHolder;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.List;
 
 /**
@@ -45,6 +46,7 @@ public class BlogController {
         return Result.ok(blog.getId());*/
     }
 
+    @AccessLimit(count = 100, window = 60, message = "点赞太频繁啦，请稍后再试~")
     @PutMapping("/like/{id}")
     public Result likeBlog(@PathVariable("id") Long id) {
         /*// 修改点赞数量

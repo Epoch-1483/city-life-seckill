@@ -8,9 +8,15 @@ import org.redisson.config.Config;
 public class RedissonTest2 {
 
     public static void main(String[] args) {
-        // 1. 创建 Redisson 客户端（连接本地 Redis）
+        // 1. 创建 Redisson 客户端（地址与密码从环境变量读取，避免硬编码凭据）
         Config config = new Config();
-        config.useSingleServer().setAddress("redis://192.168.179.132:6379").setPassword("123456");
+        String host = System.getenv().getOrDefault("REDIS_HOST", "127.0.0.1");
+        String port = System.getenv().getOrDefault("REDIS_PORT", "6379");
+        String password = System.getenv("REDIS_PASSWORD");
+        var server = config.useSingleServer().setAddress("redis://" + host + ":" + port);
+        if (password != null && !password.isBlank()) {
+            server.setPassword(password);
+        }
         RedissonClient redisson = Redisson.create(config);
 
         // 2. 获取一把可重入锁

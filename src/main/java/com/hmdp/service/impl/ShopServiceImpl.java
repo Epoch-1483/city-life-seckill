@@ -10,16 +10,18 @@ import com.hmdp.service.IShopService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hmdp.utils.CacheClient;
 import com.hmdp.utils.SystemConstants;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.geo.Distance;
 import org.springframework.data.geo.GeoResult;
 import org.springframework.data.geo.GeoResults;
+import org.springframework.data.geo.Point;
 import org.springframework.data.redis.connection.RedisGeoCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.domain.geo.GeoReference;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 import java.util.*;
 import java.util.concurrent.ExecutorService;
@@ -36,6 +38,7 @@ import static com.hmdp.utils.RedisConstants.*;
  * @author DriftBoat
  * @since 2026-03-12
  */
+@Slf4j
 @Service
 public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IShopService {
 
@@ -273,17 +276,61 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
     // 被注解的方法所在的类必须是 Spring 管理的 Bean（如通过 @Service、@Component 等注解注册）
     @Override
     @Transactional
+    public Result saveShop(Shop shop) {
+        //1.写入数据库
+        save(shop);
+        //2.同步GEO数据，保证“附近店铺”能查到新店
+        syncShopGeo(shop, null);
+        //3.返回店铺id
+        return Result.ok(shop.getId());
+    }
+
+    @Override
+    @Transactional
     public Result update(Shop shop) {
         Long id = shop.getId();
         if (id == null){
             return Result.fail("店铺ID不存");
         }
+        //0.查出旧数据：updateById是选择性更新（null字段不更新），GEO同步需要合并后的完整位置信息
+        Shop oldShop = getById(id);
         //1.更新数据库
         updateById(shop);
         //2.删除缓存
         stringRedisTemplate.delete(CACHE_SHOP_KEY + id);
+        //3.同步GEO数据（未传的字段沿用旧值，保证只改坐标/只改类型时GEO也能同步）
+        if (oldShop != null) {
+            Shop merged = new Shop();
+            merged.setId(id);
+            merged.setTypeId(shop.getTypeId() != null ? shop.getTypeId() : oldShop.getTypeId());
+            merged.setX(shop.getX() != null ? shop.getX() : oldShop.getX());
+            merged.setY(shop.getY() != null ? shop.getY() : oldShop.getY());
+            syncShopGeo(merged, oldShop.getTypeId());
+        }
 
         return Result.ok();
+    }
+
+    /**
+     * 将店铺位置同步到GEO，附近店铺检索完全依赖该数据。
+     * Redis失败只记日志不阻断主流程：数据库是主数据，GEO缺失影响的是附近检索而非店铺本身
+     */
+    private void syncShopGeo(Shop shop, Long oldTypeId) {
+        if (shop.getId() == null || shop.getTypeId() == null || shop.getX() == null || shop.getY() == null) {
+            return;
+        }
+        try {
+            //类型变化时先从旧类型的GEO中移除，避免同一店铺残留在多个类型key中
+            if (oldTypeId != null && !oldTypeId.equals(shop.getTypeId())) {
+                stringRedisTemplate.opsForZSet().remove(SHOP_GEO_KEY + oldTypeId, shop.getId().toString());
+            }
+            stringRedisTemplate.opsForGeo().add(
+                    SHOP_GEO_KEY + shop.getTypeId(),
+                    new Point(shop.getX(), shop.getY()),
+                    shop.getId().toString());
+        } catch (Exception e) {
+            log.warn("同步店铺GEO数据失败, shopId: {}", shop.getId(), e);
+        }
     }
 
     @Override
